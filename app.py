@@ -3,13 +3,10 @@ import os
 import random
 from datetime import date
 import requests
-from flask import Flask, render_template, request, jsonify, session
-from flask import send_from_directory
+from flask import Flask, render_template, request, jsonify, session, send_from_directory
 
 app = Flask(__name__)
-app.secret_key = "pin-cracker-secret-key"
-
-SITE_URL = "https://pin-decipherer.onrender.com"
+app.secret_key = "pin-decipherer-secret-key"
 
 DAILY_STATS_FILE = "daily_stats.json"
 LEADERBOARD_FILE = "leaderboard_local.json"
@@ -98,20 +95,13 @@ def get_leaderboard():
         return []
 
 def submit_leaderboard_score(handle, xp, profile=None):
-    clean_name = "".join(c for c in str(handle) if c.isalnum() or c in "_-").upper()[:14]
-    if not clean_name:
-        clean_name = "ANON_AGENT"
+    clean_name = "".join(c for c in str(handle) if c.isalnum() or c in "_-").upper()[:14] or "ANON_AGENT"
     score_val = max(0, int(xp))
 
-    current_raw = _redis_cmd("ZSCORE", "pin_cracker_lb", clean_name)
-    if isinstance(profile, dict) and (current_raw is None or score_val >= int(float(current_raw))):
-        try:
-            profile_xp = int(profile.get("xp", 0))
-        except (TypeError, ValueError):
-            profile_xp = score_val
-        profile["xp"] = max(score_val, profile_xp)
+    if isinstance(profile, dict):
         _redis_cmd("SET", f"pin_cracker_prof:{clean_name}", json.dumps(profile))
 
+    current_raw = _redis_cmd("ZSCORE", "pin_cracker_lb", clean_name)
     if current_raw is not None:
         if score_val > int(float(current_raw)):
             _redis_cmd("ZADD", "pin_cracker_lb", str(score_val), clean_name)
@@ -156,12 +146,6 @@ def submit_daily_speed(today_str, handle, time_sec):
     if cur is None or t_val < float(cur):
         _redis_cmd("ZADD", key, str(t_val), clean_name)
     return get_daily_speed_lb(today_str)
-def generate_code(length=4, rng=None, unique_only=False):
-    r = rng if rng else random
-    if unique_only:
-        digits = [str(i) for i in range(10)]
-        return "".join(r.sample(digits, length))
-    return "".join(str(r.randint(0, 9)) for _ in range(length))
 
 def _create_duel_room(host_name, guest_name=None, length=4, timer=0):
     room_id = "".join(random.choices("ABCDEFGHJKLMNPQRSTUVWXYZ23456789", k=6))
@@ -198,7 +182,12 @@ def _get_duel_room(room_id):
 
 def _save_duel_room(room_data):
     _redis_cmd("SETEX", f"duel_room:{room_data['room_id']}", "900", json.dumps(room_data))
-
+def generate_code(length=4, rng=None, unique_only=False):
+    r = rng if rng else random
+    if unique_only:
+        digits = [str(i) for i in range(10)]
+        return "".join(r.sample(digits, length))
+    return "".join(str(r.randint(0, 9)) for _ in range(length))
 
 def generate_hints(code, rng=None, total_count=None):
     r = rng if rng else random
@@ -361,28 +350,27 @@ def index():
     info = start_new_session("normal", 8, "standard")
     return render_template("index.html", hints=info["hints"], length=info["length"], daily_solves=daily_solves)
 
+@app.route("/favicon.ico")
+def favicon():
+    return send_from_directory("static", "favicon.png", mimetype="image/png")
+
 @app.route("/robots.txt")
 def robots():
-    content = f"User-agent: *\nAllow: /\nSitemap: {SITE_URL}/sitemap.xml\n"
-    return content, 200, {"Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-cache"}
+    return "User-agent: *\nAllow: /\nSitemap: https://onrender.com", 200, {"Content-Type": "text/plain"}
 
 @app.route("/sitemap.xml")
 def sitemap():
     xml = (
         '<?xml version="1.0" encoding="UTF-8"?>\n'
-        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+        '<urlset xmlns="http://sitemaps.org">\n'
         '  <url>\n'
-        f'    <loc>{SITE_URL}/</loc>\n'
+        '    <loc>https://onrender.com</loc>\n'
         '    <changefreq>weekly</changefreq>\n'
         '    <priority>1.0</priority>\n'
         '  </url>\n'
         '</urlset>'
     )
     return xml, 200, {"Content-Type": "application/xml; charset=utf-8"}
-
-@app.route("/favicon.ico")
-def favicon():
-    return send_from_directory("static", "favicon.png", mimetype="image/png")
 
 @app.route("/guess", methods=["POST"])
 def guess():
@@ -408,7 +396,7 @@ def guess():
     attempts = session["attempts"]
 
     statuses, exact, misplaced = evaluate_guess(secret, user_guess)
-    won = (exact == length)
+    won = (user_guess == secret)
     lost = (not won and max_attempts > 0 and attempts >= max_attempts)
 
     daily_solves = None
@@ -476,7 +464,6 @@ def decrypt():
 @app.route("/timeout", methods=["POST"])
 def timeout():
     return jsonify({"secret": session.get("code", "0000")})
-
 @app.route("/leaderboard", methods=["GET", "POST"])
 def leaderboard():
     if request.method == "POST":
@@ -502,34 +489,17 @@ def daily_speed_lb():
 def agent_profile(handle):
     clean = "".join(c for c in str(handle) if c.isalnum() or c in "_-").upper()[:14]
     raw = _redis_cmd("GET", f"pin_cracker_prof:{clean}")
-    score = _redis_cmd("ZSCORE", "pin_cracker_lb", clean)
     if raw:
         try:
-            profile = json.loads(raw)
-            if isinstance(profile, dict):
-                if score is not None:
-                    try:
-                        profile_xp = int(profile.get("xp", 0))
-                    except (TypeError, ValueError):
-                        profile_xp = 0
-                    profile["xp"] = max(profile_xp, int(float(score)))
-                return jsonify({"found": True, "name": clean, "profile": profile})
-        except (TypeError, ValueError):
-            pass
-
-    if score is None and os.path.exists(LEADERBOARD_FILE):
-        try:
-            with open(LEADERBOARD_FILE, "r", encoding="utf-8") as f:
-                score = json.load(f).get(clean)
-        except (OSError, ValueError, TypeError):
-            score = None
-
-    if score is not None:
-        try:
-            return jsonify({"found": True, "name": clean, "profile": {"xp": int(float(score))}})
-        except (TypeError, ValueError):
+            return jsonify({"found": True, "name": clean, "profile": json.loads(raw)})
+        except Exception:
             pass
     return jsonify({"found": False, "name": clean})
+
+@app.route("/duel/status")
+def duel_status():
+    waiting_raw = _redis_cmd("GET", "duel_queue_waiting")
+    return jsonify({"in_queue": 1 if waiting_raw else 0})
 
 @app.route("/duel/matchmake", methods=["POST"])
 def duel_matchmake():
@@ -548,7 +518,7 @@ def duel_matchmake():
             waiting = json.loads(waiting_raw)
             wait_name = waiting.get("name")
             if wait_name and wait_name != handle:
-                room = _create_duel_room(wait_name, handle)
+                room = _create_duel_room(wait_name, handle, length=4, timer=0)
                 _redis_cmd("SETEX", f"duel_matched:{wait_name}", "60", room["room_id"])
                 return jsonify({"status": "matched", "room_id": room["room_id"], "role": "guest", "opponent": wait_name})
         except Exception:
@@ -570,9 +540,7 @@ def duel_cancel():
 def duel_create():
     data = request.get_json() or {}
     handle = "".join(c for c in str(data.get("name", "HOST_AGENT")) if c.isalnum() or c in "_-").upper()[:14] or "HOST_AGENT"
-    length = data.get("length", 4)
-    timer = data.get("timer", 0)
-    room = _create_duel_room(handle, None, length=length, timer=timer)
+    room = _create_duel_room(handle, None, length=data.get("length", 4), timer=data.get("timer", 0))
     return jsonify({"room_id": room["room_id"]})
 
 @app.route("/duel/join", methods=["POST"])
@@ -594,8 +562,6 @@ def duel_join():
         return jsonify({"error": "Duel room is already full."})
 
     room_len = int(room.get("length", 4))
-    room_timer = int(room.get("timer", 0))
-
     session["code"] = room["code"]
     session["mode"] = "duel"
     session["length"] = room_len
@@ -612,7 +578,7 @@ def duel_join():
         "guest": room["guest"],
         "hints": room["hints"],
         "length": room_len,
-        "timer": room_timer
+        "timer": int(room.get("timer", 0))
     })
 
 @app.route("/duel/sync", methods=["POST"])
@@ -639,37 +605,19 @@ def duel_sync():
             room["winner"] = room["guest"]
             room["win_time"] = round(elapsed, 1)
 
+    _save_duel_room(room)
     opp_name = room.get("guest") if role == "host" else room.get("host")
     opp_attempts = room.get("guest_attempts", 0) if role == "host" else room.get("host_attempts", 0)
-    
     return jsonify({
         "round": room.get("round", 1),
-        "ready": bool(room["host"] and room["guest"]),
+        "ready": bool(room.get("host") and room.get("guest")),
         "opponent": opp_name or "WAITING FOR OPPONENT...",
         "opponent_attempts": opp_attempts,
-        "winner": room["winner"],
-        "win_time": room["win_time"],
-        "secret": room["code"] if room["winner"] else None,
-        "hints": room["hints"]
+        "winner": room.get("winner"),
+        "win_time": room.get("win_time"),
+        "secret": room.get("code") if room.get("winner") else None,
+        "hints": room.get("hints", [])
     })
-
-
-    _save_duel_room(room)
-    opp_name = room["guest"] if role == "host" else room["host"]
-    opp_attempts = room["guest_attempts"] if role == "host" else room["host_attempts"]
-    return jsonify({
-        "ready": bool(room["host"] and room["guest"]),
-        "opponent": opp_name or "WAITING FOR OPPONENT...",
-        "opponent_attempts": opp_attempts,
-        "winner": room["winner"],
-        "win_time": room["win_time"],
-        "secret": room["code"] if room["winner"] else None
-    })
-
-@app.route("/duel/status")
-def duel_status():
-    waiting_raw = _redis_cmd("GET", "duel_queue_waiting")
-    return jsonify({"in_queue": 1 if waiting_raw else 0})
 
 @app.route("/duel/rematch", methods=["POST"])
 def duel_rematch():

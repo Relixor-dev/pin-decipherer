@@ -33,8 +33,6 @@ let duelRound = 1;
 let selectedDuelLength = 4;
 let selectedDuelTimer = 0;
 let duelTimerLimit = 0;
-let explorerModesCleared = JSON.parse(localStorage.getItem("pinDeciphererExplorer") || "[]");
-
 
 let gameOver = false;
 let isSubmitting = false;
@@ -51,6 +49,7 @@ let bestDailySpeed = parseFloat(localStorage.getItem("pinCrackerBestSpeed") || "
 let activeTheme = localStorage.getItem("pinCrackerTheme") || "cyan";
 let agentHandle = localStorage.getItem("pinCrackerHandle") || "";
 let unlockedBadges = JSON.parse(localStorage.getItem("pinCrackerBadges") || "[]");
+let explorerModesCleared = JSON.parse(localStorage.getItem("pinDeciphererExplorer") || "[]");
 
 const RANKS = [
     { minXP: 0, title: "SCRIPT KIDDIE" },
@@ -85,7 +84,6 @@ const BADGES = [
     { id: "centurion", name: "CENTURION", desc: "Crack 100 total vaults" },
     { id: "explorer", name: "EXPLORER", desc: "Complete Daily Vault, Daily Speedrun, Heist Ladder, and win a 1v1 Duel" }
 ];
-
 let audioCtx = null;
 
 function getAudioContext() {
@@ -149,174 +147,20 @@ function triggerCalcEffect(className) {
     card.classList.add(className);
 }
 
-async function pollQueueStatus() {
-    const startScreen = document.getElementById("start-screen");
-    const btn = document.getElementById("live-duel-btn");
-    if (!btn || (startScreen && startScreen.classList.contains("hidden"))) return;
-    try {
-        const res = await fetch("/duel/status");
-        const data = await res.json();
-        if (data.in_queue > 0) {
-            btn.innerHTML = 'LIVE 1V1 DUEL<span class="btn-sub">(1 IN QUEUE)</span>';
-            btn.classList.add("has-queue");
-        } else {
-            btn.innerText = "LIVE 1V1 DUEL";
-            btn.classList.remove("has-queue");
-        }
-    } catch (e) {}
-}
-
-function stopMatchmaking() {
-    if (matchmakeInterval) { clearInterval(matchmakeInterval); matchmakeInterval = null; }
-    const btn = document.getElementById("matchmake-btn");
-    const privateBtn = document.getElementById("private-duel-btn");
-    const box = document.getElementById("duel-queue-status");
-    const input = document.getElementById("duel-handle-input");
-    if (input) input.disabled = false;
-    if (btn) { btn.innerText = "FIND ONLINE MATCH (4D)"; btn.disabled = false; }
-    if (privateBtn) privateBtn.disabled = false;
-    if (box) box.classList.add("hidden");
-    if (agentHandle) {
-        fetch("/duel/cancel", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ name: agentHandle })
-        });
-    }
-}
-
-async function createPrivateDuelLink() {
-    if (matchmakeInterval) stopMatchmaking();
-    const name = getDuelCodename();
-    const res = await fetch("/duel/create", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-            name: name,
-            length: selectedDuelLength,
-            timer: selectedDuelTimer
-        })
-    });
-    const data = await res.json();
-    const roomId = data.room_id;
-    const url = window.location.origin + "/?duel=" + roomId;
-    navigator.clipboard.writeText(url);
-    playTone(740, 0.1, "triangle", 0.07);
-
-    const btn = document.getElementById("matchmake-btn");
-    const privateBtn = document.getElementById("private-duel-btn");
-    const box = document.getElementById("duel-queue-status");
-    const input = document.getElementById("duel-handle-input");
-
-    if (input) input.disabled = true;
-    if (btn) btn.innerText = "CANCEL PRIVATE LOBBY";
-    if (privateBtn) privateBtn.disabled = true;
-    box.classList.remove("hidden");
-    box.innerText = "Link copied! Waiting in lobby [" + roomId + "] for friend to join...";
-
-    let lobbyLocked = false;
-    matchmakeInterval = setInterval(async function() {
-        if (lobbyLocked) return;
-        const syncRes = await fetch("/duel/sync", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ room_id: roomId, role: "host", attempts: 0, won: false, elapsed: 0 })
-        });
-        const syncData = await syncRes.json();
-        if (!lobbyLocked && syncData.ready) {
-            lobbyLocked = true;
-            clearInterval(matchmakeInterval);
-            matchmakeInterval = null;
-            if (input) input.disabled = false;
-            if (btn) btn.innerText = "FIND ONLINE MATCH (4D)";
-            if (privateBtn) privateBtn.disabled = false;
-            box.classList.add("hidden");
-            document.getElementById("duel-modal").classList.add("hidden");
-            await joinDuelRoom(roomId);
-        }
-    }, 1500);
-}
-
-function buildDuelRematchButton() {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "reset-btn";
-    btn.innerText = "REMATCH";
-    btn.onclick = requestDuelRematch;
-    return btn;
-}
-
-async function createPrivateDuelLink() {
-    if (matchmakeInterval) stopMatchmaking();
-    const name = getDuelCodename();
-    const res = await fetch("/duel/create", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-            name: name,
-            length: selectedDuelLength,
-            timer: selectedDuelTimer
-        })
-    });
-    const data = await res.json();
-    const url = window.location.origin + "/?duel=" + data.room_id;
-    navigator.clipboard.writeText(url);
-    playTone(740, 0.1, "triangle", 0.07);
-    document.getElementById("duel-modal").classList.add("hidden");
-    await joinDuelRoom(data.room_id);
-}
-
-async function requestDuelRematch() {
-    if (!duelRoomId) return;
-    const res = await fetch("/duel/rematch", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ room_id: duelRoomId })
-    });
-    const data = await res.json();
-    if (data.error) { alert(data.error); backToMenu(); return; }
-    startDuelRoundUI(data.round, data.hints);
-}
-
-function startDuelRoundUI(roundNum, hints) {
-    duelRound = roundNum;
-    guessHistory = [];
-    gameOver = false;
-    current = "";
-    document.getElementById("log").innerHTML = "";
-
-    const hintsList = document.getElementById("hints-list");
-    hintsList.innerHTML = "";
-    hints.forEach(function(h) {
-        const li = document.createElement("li");
-        li.innerText = h;
-        hintsList.appendChild(li);
-    });
-
-    setKeypadDisabled(false);
-    setLockStatus("DUEL R" + duelRound, "status-locked");
-    resetDigitMatrix();
-    buildSlotPins();
-    updateScreen();
-    updateAttemptsDisplay(0, 0);
-    startSpeedrunStopwatch();
-    startDuelPolling();
-}
-
 window.addEventListener("DOMContentLoaded", function() {
     const screenEl = document.getElementById("screen");
     pinLength = parseInt(screenEl.dataset.length, 10) || 4;
     const solvesEl = document.getElementById("stat-daily-solves");
     if (solvesEl) dailySolvesCount = parseInt(solvesEl.innerText || "0", 10);
 
-    pollQueueStatus();
-    setInterval(pollQueueStatus, 6000);
-
     applySavedTheme();
     buildDigitMatrix();
     buildSlotPins();
     updateStatsDisplay();
     updateScreen();
+
+    pollQueueStatus();
+    setInterval(pollQueueStatus, 6000);
 
     const params = new URLSearchParams(window.location.search);
     const sharedCode = params.get("v");
@@ -337,7 +181,6 @@ window.addEventListener("DOMContentLoaded", function() {
         joinDuelRoom(duelCode);
     }
 });
-
 function buildDigitMatrix() {
     const grid = document.getElementById("digit-matrix");
     if (!grid) return;
@@ -371,6 +214,7 @@ function updateDigitMatrix(guess, statuses) {
         }
     });
 }
+
 function buildSlotPins() {
     const row = document.getElementById("slot-pins-row");
     if (!row) return;
@@ -433,7 +277,6 @@ function toggleMutator(name, btnEl) {
 
 function selectOption(groupName, val, btnEl) {
     playTone(580, 0.05, "sine", 0.06);
-    
     const map = {
         difficulty: "difficulty-group",
         attempts: "attempts-group",
@@ -442,22 +285,24 @@ function selectOption(groupName, val, btnEl) {
         duelLength: "duel-length-group",
         duelTimer: "duel-timer-group"
     };
-
     const containerId = map[groupName];
     document.querySelectorAll("#" + containerId + " .seg-btn").forEach(function(b) {
         b.classList.remove("active");
     });
     btnEl.classList.add("active");
 
-    if (groupName === "difficulty") selectedDifficulty = val;
-    else if (groupName === "attempts") selectedMaxAttempts = parseInt(val, 10);
+    if (groupName === "difficulty") {
+        selectedDifficulty = val;
+        const lengths = { easy: 3, normal: 4, hard: 5, extreme: 6 };
+        const count = lengths[val] || 4;
+        const previewEl = document.getElementById("preview-digits");
+        if (previewEl) previewEl.innerText = "[ " + Array(count).fill("•").join(" ") + " ]";
+    } else if (groupName === "attempts") selectedMaxAttempts = parseInt(val, 10);
     else if (groupName === "timer") selectedTimerSeconds = parseInt(val, 10);
     else if (groupName === "customClues") customClues = parseInt(val, 10);
     else if (groupName === "duelLength") selectedDuelLength = parseInt(val, 10);
     else if (groupName === "duelTimer") selectedDuelTimer = parseInt(val, 10);
-
 }
-
 function stopTimer() {
     if (timerInterval) { clearInterval(timerInterval); timerInterval = null; }
     if (speedrunTimerInterval) { clearInterval(speedrunTimerInterval); speedrunTimerInterval = null; }
@@ -510,6 +355,7 @@ async function handleTimeExpired() {
     if (gameOver) return;
     gameOver = true;
     clearVirusJam();
+    if (duelPollInterval) { clearInterval(duelPollInterval); duelPollInterval = null; }
     setKeypadDisabled(true);
     setLockStatus("TIME EXPIRED", "danger");
     triggerCalcEffect("shake-alarm");
@@ -535,11 +381,16 @@ async function handleTimeExpired() {
 
     const timeoutActions = document.createElement("div");
     timeoutActions.className = "action-group";
-    timeoutActions.appendChild(buildResetButton("RETRY", gameMode === "heist" ? 1 : null));
+    if (gameMode === "duel") {
+        timeoutActions.appendChild(buildDuelRematchButton());
+    } else {
+        timeoutActions.appendChild(buildResetButton("RETRY", gameMode === "heist" ? 1 : null));
+    }
     timeoutActions.appendChild(buildMenuButton());
     entry.appendChild(timeoutActions);
     log.prepend(entry);
 }
+
 function openMyProfile() {
     playTone(620, 0.06, "sine", 0.06);
     renderProfileModal({
@@ -624,7 +475,6 @@ function renderProfileModal(info) {
         badgesGrid.appendChild(chip);
     });
 }
-
 function openRanksModal() {
     playTone(620, 0.06, "sine", 0.06);
     const list = document.getElementById("ranks-list");
@@ -741,61 +591,6 @@ function renderLeaderboard(entries, tab) {
         list.appendChild(row);
     });
 }
-function updateStatsDisplay() {
-    const rankTitle = getRankTitle(totalXP);
-    const startRank = document.getElementById("start-rank");
-    const hudRank = document.getElementById("hud-rank");
-    const statXP = document.getElementById("stat-xp");
-    const startStreak = document.getElementById("start-streak");
-    const gameStreak = document.getElementById("game-streak");
-    const statBest = document.getElementById("stat-best");
-    const statCracked = document.getElementById("stat-cracked");
-    const statMode = document.getElementById("stat-mode");
-    const statFirewall = document.getElementById("stat-firewall");
-    const hudTitle = document.getElementById("hud-mode-title");
-    const dailyBtn = document.getElementById("daily-start-btn");
-    const dailySolvesEl = document.getElementById("stat-daily-solves");
-
-    if (startRank) startRank.innerText = "RANK: " + rankTitle + " (" + totalXP + " XP) ▾";
-    if (hudRank) hudRank.innerText = rankTitle;
-    if (statXP) statXP.innerText = totalXP + " XP";
-    if (startStreak) startStreak.innerText = "STREAK: " + winStreak;
-    if (gameStreak) gameStreak.innerText = "STREAK " + winStreak;
-    if (statBest) statBest.innerText = String(bestStreak);
-    if (statCracked) statCracked.innerText = String(totalCracked);
-    if (dailyBtn) dailyBtn.innerText = "DAILY VAULT (" + dailySolvesCount + " SOLVED)";
-    if (dailySolvesEl) dailySolvesEl.innerText = String(dailySolvesCount);
-    if (dailyBtn) dailyBtn.innerHTML = 'DAILY VAULT<span class="btn-sub">(' + dailySolvesCount + ' SOLVED)</span>';
-
-    const fwTags = [];
-    if (mutNoRepeat && gameMode !== "daily" && gameMode !== "daily_speed" && gameMode !== "custom") fwTags.push("NO-REP");
-    if (mutTimeDrain && timerInterval !== null) fwTags.push("DRAIN");
-    if (mutVirusJam) fwTags.push("VIRUS");
-    if (statFirewall) statFirewall.innerText = fwTags.length ? fwTags.join("+") : "STANDARD";
-
-    const modeLabels = {
-        daily: "DAILY (" + pinLength + "-DIGIT)",
-        daily_speed: "DAILY SPEEDRUN",
-        heist: "HEIST STAGE " + heistStage + "/3",
-        progressive: "PROGRESSIVE (" + pinLength + "D)",
-        custom: "FRIEND VAULT",
-        standard: pinLength + "-DIGIT"
-    };
-    if (statMode) statMode.innerText = modeLabels[gameMode] || (pinLength + "-DIGIT");
-    if (hudTitle) hudTitle.innerText = gameMode === "heist" ? ("HEIST_STAGE_" + heistStage) : (gameMode.toUpperCase() + "_VAULT");
-}
-
-function toggleSound() {
-    soundEnabled = !soundEnabled;
-    document.getElementById("sound-btn").innerText = soundEnabled ? "SFX: ON" : "SFX: OFF";
-    if (soundEnabled) playTone(520, 0.08, "sine", 0.06);
-}
-
-function openRules() { document.getElementById("rules-modal").classList.remove("hidden"); }
-function closeRules() { document.getElementById("rules-modal").classList.add("hidden"); }
-function openCustomModal() { document.getElementById("custom-modal").classList.remove("hidden"); }
-function closeCustomModal() { document.getElementById("custom-modal").classList.add("hidden"); }
-
 function openDuelModal() {
     playTone(640, 0.06, "sine", 0.06);
     const input = document.getElementById("duel-handle-input");
@@ -817,11 +612,32 @@ function getDuelCodename() {
     return agentHandle;
 }
 
+async function pollQueueStatus() {
+    const startScreen = document.getElementById("start-screen");
+    const btn = document.getElementById("live-duel-btn");
+    if (!btn || (startScreen && startScreen.classList.contains("hidden"))) return;
+    try {
+        const res = await fetch("/duel/status");
+        const data = await res.json();
+        if (data.in_queue > 0) {
+            btn.innerHTML = 'LIVE 1V1 DUEL<span class="btn-sub">(1 IN QUEUE)</span>';
+            btn.classList.add("has-queue");
+        } else {
+            btn.innerText = "LIVE 1V1 DUEL";
+            btn.classList.remove("has-queue");
+        }
+    } catch (e) {}
+}
+
 function stopMatchmaking() {
     if (matchmakeInterval) { clearInterval(matchmakeInterval); matchmakeInterval = null; }
     const btn = document.getElementById("matchmake-btn");
+    const privateBtn = document.getElementById("private-duel-btn");
     const box = document.getElementById("duel-queue-status");
-    if (btn) btn.innerText = "FIND ONLINE MATCH";
+    const input = document.getElementById("duel-handle-input");
+    if (input) input.disabled = false;
+    if (btn) { btn.innerText = "FIND ONLINE MATCH (4D)"; btn.disabled = false; }
+    if (privateBtn) privateBtn.disabled = false;
     if (box) box.classList.add("hidden");
     if (agentHandle) {
         fetch("/duel/cancel", {
@@ -836,32 +652,63 @@ async function toggleMatchmaking() {
     if (matchmakeInterval) { stopMatchmaking(); return; }
     const name = getDuelCodename();
     const btn = document.getElementById("matchmake-btn");
+    const privateBtn = document.getElementById("private-duel-btn");
     const box = document.getElementById("duel-queue-status");
+    const input = document.getElementById("duel-handle-input");
+    if (input) input.disabled = true;
+    if (privateBtn) privateBtn.disabled = true;
     btn.innerText = "CANCEL SEARCH";
     box.classList.remove("hidden");
     box.innerText = "Scanning global queue for online agents...";
 
+    let isMatchLocked = false;
     const pollQueue = async function() {
+        if (isMatchLocked || gameMode === "duel") return;
         const res = await fetch("/duel/matchmake", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ name: name })
         });
         const data = await res.json();
+        if (isMatchLocked || gameMode === "duel") return;
+
         if (data.status === "matched") {
+            isMatchLocked = true;
             clearInterval(matchmakeInterval);
             matchmakeInterval = null;
+            if (input) input.disabled = false;
+            if (privateBtn) privateBtn.disabled = false;
             box.classList.add("hidden");
-            btn.innerText = "FIND ONLINE MATCH";
+            btn.innerText = "FIND ONLINE MATCH (4D)";
             document.getElementById("duel-modal").classList.add("hidden");
             await joinDuelRoom(data.room_id);
-            return true;
         }
-        return false;
     };
-    if (!await pollQueue()) matchmakeInterval = setInterval(pollQueue, 2000);
+    await pollQueue();
+    if (!isMatchLocked) {
+        matchmakeInterval = setInterval(pollQueue, 2000);
+    }
 }
 
+async function createPrivateDuelLink() {
+    if (matchmakeInterval) stopMatchmaking();
+    const name = getDuelCodename();
+    const res = await fetch("/duel/create", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+            name: name,
+            length: selectedDuelLength,
+            timer: selectedDuelTimer
+        })
+    });
+    const data = await res.json();
+    const url = window.location.origin + "/?duel=" + data.room_id;
+    navigator.clipboard.writeText(url);
+    playTone(740, 0.1, "triangle", 0.07);
+    document.getElementById("duel-modal").classList.add("hidden");
+    await joinDuelRoom(data.room_id);
+}
 async function joinDuelRoom(roomId) {
     const name = agentHandle || ("AGENT_" + Math.floor(100 + Math.random() * 899));
     const res = await fetch("/duel/join", {
@@ -894,7 +741,7 @@ async function joinDuelRoom(roomId) {
 
     if (!isReady) {
         const li = document.createElement("li");
-        li.innerText = "WAITING FOR TELEMETRY";
+        li.innerText = "WAITING FOR TELEMETRY // LINK COPIED TO CLIPBOARD...";
         hintsList.appendChild(li);
         setKeypadDisabled(true);
         setLockStatus("STANDBY", "status-locked");
@@ -918,6 +765,55 @@ async function joinDuelRoom(roomId) {
     updateAttemptsDisplay(0, 0);
     updateStatsDisplay();
     startDuelPolling(!isReady);
+}
+
+function buildDuelRematchButton() {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "reset-btn";
+    btn.innerText = "REMATCH";
+    btn.onclick = requestDuelRematch;
+    return btn;
+}
+
+async function requestDuelRematch() {
+    if (!duelRoomId) return;
+    const res = await fetch("/duel/rematch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ room_id: duelRoomId })
+    });
+    const data = await res.json();
+    if (data.error) { alert(data.error); backToMenu(); return; }
+    startDuelRoundUI(data.round, data.hints, data.length, data.timer);
+}
+
+function startDuelRoundUI(roundNum, hints, length, timer) {
+    duelRound = roundNum;
+    pinLength = length || pinLength;
+    duelTimerLimit = (timer !== undefined) ? timer : duelTimerLimit;
+    guessHistory = [];
+    gameOver = false;
+    current = "";
+    document.getElementById("log").innerHTML = "";
+
+    const hintsList = document.getElementById("hints-list");
+    hintsList.innerHTML = "";
+    hints.forEach(function(h) {
+        const li = document.createElement("li");
+        li.innerText = h;
+        hintsList.appendChild(li);
+    });
+
+    setKeypadDisabled(false);
+    setLockStatus("DUEL R" + duelRound, "status-locked");
+    resetDigitMatrix();
+    buildSlotPins();
+    updateScreen();
+    updateAttemptsDisplay(0, 0);
+    if (duelTimerLimit > 0) startCountdown(duelTimerLimit);
+    else startSpeedrunStopwatch();
+    startDuelPolling(false);
 }
 
 function startDuelPolling(waitingForOpponent) {
@@ -994,6 +890,60 @@ function startDuelPolling(waitingForOpponent) {
     syncOnce();
     duelPollInterval = setInterval(syncOnce, 1500);
 }
+function updateStatsDisplay() {
+    const rankTitle = getRankTitle(totalXP);
+    const startRank = document.getElementById("start-rank");
+    const hudRank = document.getElementById("hud-rank");
+    const statXP = document.getElementById("stat-xp");
+    const startStreak = document.getElementById("start-streak");
+    const gameStreak = document.getElementById("game-streak");
+    const statBest = document.getElementById("stat-best");
+    const statCracked = document.getElementById("stat-cracked");
+    const statMode = document.getElementById("stat-mode");
+    const statFirewall = document.getElementById("stat-firewall");
+    const hudTitle = document.getElementById("hud-mode-title");
+    const dailyBtn = document.getElementById("daily-start-btn");
+    const dailySolvesEl = document.getElementById("stat-daily-solves");
+
+    if (startRank) startRank.innerText = "RANK: " + rankTitle + " (" + totalXP + " XP) ▾";
+    if (hudRank) hudRank.innerText = rankTitle;
+    if (statXP) statXP.innerText = totalXP + " XP";
+    if (startStreak) startStreak.innerText = "STREAK: " + winStreak;
+    if (gameStreak) gameStreak.innerText = "STREAK " + winStreak;
+    if (statBest) statBest.innerText = String(bestStreak);
+    if (statCracked) statCracked.innerText = String(totalCracked);
+    if (dailyBtn) dailyBtn.innerHTML = 'DAILY VAULT<span class="btn-sub">(' + dailySolvesCount + ' SOLVED)</span>';
+    if (dailySolvesEl) dailySolvesEl.innerText = String(dailySolvesCount);
+
+    const fwTags = [];
+    if (mutNoRepeat && gameMode !== "daily" && gameMode !== "daily_speed" && gameMode !== "custom" && gameMode !== "duel") fwTags.push("NO-REP");
+    if (mutTimeDrain && timerInterval !== null) fwTags.push("DRAIN");
+    if (mutVirusJam) fwTags.push("VIRUS");
+    if (statFirewall) statFirewall.innerText = fwTags.length ? fwTags.join("+") : "STANDARD";
+
+    const modeLabels = {
+        daily: "DAILY (" + pinLength + "-DIGIT)",
+        daily_speed: "DAILY SPEEDRUN",
+        heist: "HEIST STAGE " + heistStage + "/3",
+        progressive: "PROGRESSIVE (" + pinLength + "D)",
+        custom: "FRIEND VAULT",
+        duel: "1V1 DUEL (" + pinLength + "D)",
+        standard: pinLength + "-DIGIT"
+    };
+    if (statMode) statMode.innerText = modeLabels[gameMode] || (pinLength + "-DIGIT");
+    if (hudTitle) hudTitle.innerText = gameMode === "heist" ? ("HEIST_STAGE_" + heistStage) : (gameMode.toUpperCase() + "_VAULT");
+}
+
+function toggleSound() {
+    soundEnabled = !soundEnabled;
+    document.getElementById("sound-btn").innerText = soundEnabled ? "SFX: ON" : "SFX: OFF";
+    if (soundEnabled) playTone(520, 0.08, "sine", 0.06);
+}
+
+function openRules() { document.getElementById("rules-modal").classList.remove("hidden"); }
+function closeRules() { document.getElementById("rules-modal").classList.add("hidden"); }
+function openCustomModal() { document.getElementById("custom-modal").classList.remove("hidden"); }
+function closeCustomModal() { document.getElementById("custom-modal").classList.add("hidden"); }
 
 function readCustomInputs() {
     const pin = document.getElementById("custom-pin-input").value.trim();
@@ -1025,7 +975,6 @@ async function launchCustomLocal() {
     closeCustomModal();
     await startGame("custom");
 }
-
 async function startGame(mode) {
     gameMode = mode || "standard";
     heistStage = 1;
@@ -1039,12 +988,11 @@ function backToMenu() {
     playTone(330, 0.08, "sine", 0.06);
     stopTimer();
     clearVirusJam();
-    
     if (duelPollInterval) { clearInterval(duelPollInterval); duelPollInterval = null; }
     const duelBanner = document.getElementById("duel-banner");
     if (duelBanner) duelBanner.classList.add("hidden");
     duelRoomId = null;
-    
+
     gameOver = false;
     isSubmitting = false;
     current = "";
@@ -1052,6 +1000,7 @@ function backToMenu() {
     document.getElementById("start-screen").classList.remove("hidden");
     updateStatsDisplay();
 }
+
 function updateScreen() {
     const screen = document.getElementById("screen");
     screen.classList.remove("locked");
@@ -1092,7 +1041,7 @@ function press(num) {
         triggerCalcEffect("shake-alarm");
         return;
     }
-    if (mutNoRepeat && gameMode !== "daily" && gameMode !== "daily_speed" && gameMode !== "custom" && current.includes(num)) {
+    if (mutNoRepeat && gameMode !== "daily" && gameMode !== "daily_speed" && gameMode !== "custom" && gameMode !== "duel" && current.includes(num)) {
         playTone(190, 0.09, "sawtooth", 0.05);
         triggerCalcEffect("shake-alarm");
         return;
@@ -1170,24 +1119,15 @@ function buildShareButton(attemptsUsed, maxTries, won) {
     return btn;
 }
 
-async function createPrivateDuelLink() {
-    const name = getDuelCodename();
-    const res = await fetch("/duel/create", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-            name: name,
-            length: selectedDuelLength,
-            timer: selectedDuelTimer
-        })
-    });
-    const data = await res.json();
-    const url = window.location.origin + "/?duel=" + data.room_id;
-    navigator.clipboard.writeText(url);
-    playTone(740, 0.1, "triangle", 0.07);
-    alert("Private Duel link copied! Entering room now—send the link to your friend.");
-    document.getElementById("duel-modal").classList.add("hidden");
-    await joinDuelRoom(data.room_id);
+function recordExplorerMode(modeTag) {
+    if (!explorerModesCleared.includes(modeTag)) {
+        explorerModesCleared.push(modeTag);
+        localStorage.setItem("pinDeciphererExplorer", JSON.stringify(explorerModesCleared));
+    }
+    const required = ["daily", "daily_speed", "heist", "duel"];
+    if (required.every(function(m) { return explorerModesCleared.includes(m); })) {
+        unlockBadge("explorer");
+    }
 }
 
 function unlockBadge(id) {
@@ -1196,19 +1136,6 @@ function unlockBadge(id) {
         localStorage.setItem("pinCrackerBadges", JSON.stringify(unlockedBadges));
     }
 }
-
-function recordExplorerMode(mode) {
-    if (!explorerModesCleared.includes(mode)) {
-        explorerModesCleared.push(mode);
-        localStorage.setItem("pinDeciphererExplorer", JSON.stringify(explorerModesCleared));
-    }
-
-    const requiredModes = ["daily", "daily_speed", "heist", "duel"];
-    if (requiredModes.every(function(requiredMode) { return explorerModesCleared.includes(requiredMode); })) {
-        unlockBadge("explorer");
-    }
-}
-
 async function buyClue() {
     if (gameOver || isSubmitting || decryptUsed) return;
     isSubmitting = true;
@@ -1235,6 +1162,7 @@ async function buyClue() {
         isSubmitting = false;
     }
 }
+
 async function submitGuess() {
     if (gameOver || isSubmitting || current.length !== pinLength) return;
     isSubmitting = true;
@@ -1309,7 +1237,6 @@ async function submitGuess() {
             if (gameMode === "daily") rawXP += 25;
             if (gameMode === "heist" && heistStage === 3) rawXP += 45;
             const earnedXP = (gameMode === "daily_speed") ? 0 : Math.max(1, Math.round(rawXP / 3));
-
             if (!isHeistAdvance) {
                 winStreak += 1;
                 totalCracked += 1;
@@ -1425,7 +1352,6 @@ async function submitGuess() {
         isSubmitting = false;
     }
 }
-
 
 async function resetGame() {
     isSubmitting = false;

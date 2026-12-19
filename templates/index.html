@@ -3,13 +3,13 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Pin Decipherer</title>
+    <title>PIN DECIPHERER // Security Terminal</title>
     <meta name="description" content="Play PIN Decipherer online for free — a code-breaking logic puzzle game with Daily Vaults, Speedruns, and Live 1v1 Multiplayer Duels.">
     <meta name="google-site-verification" content="rfDsf0fbW7oLu3jXrwkm_jBTGeKKLI9KnWc3sYXlkYc" />
     <link rel="icon" type="image/png" sizes="64x64" href="{{ url_for('static', filename='favicon.png') }}?v=3">
     <link rel="preconnect" href="https://googleapis.com">
     <link rel="preconnect" href="https://gstatic.com" crossorigin>
-    <link href="https://googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700;800&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet">
+    <link href="https://googleapis.com" rel="stylesheet">
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
@@ -29,7 +29,13 @@
 
         <div class="start-hero">
             <h1 class="start-title">PIN DECIPHERER</h1>
-            <p class="start-subtitle">Analyze intercepted telemetry clues and bypass the keypad lock before security triggers.</p>
+            <p class="start-subtitle">Bypass encrypted keypad locks using intercepted mathematical telemetry.</p>
+            <div class="vault-preview-strip" id="vault-preview-strip">
+                <span class="vault-led-dot"></span>
+                <span>VAULT LOCK //</span>
+                <strong id="preview-digits">[ • • • • ]</strong>
+                <span class="vault-lock-tag">AES-256</span>
+            </div>
         </div>
 
         <div class="start-layout-grid">
@@ -65,7 +71,7 @@
                     </div>
                 </div>
 
-                                <div class="config-section">
+                <div class="config-section">
                     <div class="config-label">FIREWALL MUTATORS (+XP BONUS)</div>
                     <div class="mutator-grid three-col">
                         <button type="button" class="mutator-btn" id="mut-norepeat" onclick="toggleMutator('noRepeat', this)">
@@ -117,6 +123,7 @@
                     <button type="button" class="secondary-btn" onclick="openRules()">PROTOCOL / RULES</button>
                 </div>
             </div>
+        </div>
     </div>
 </div>
 <div class="modal-overlay hidden" id="profile-modal" onclick="closeProfileModal()">
