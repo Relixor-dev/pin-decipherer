@@ -1882,3 +1882,20 @@ body .start-screen .terminal-card {
     justify-content: center;
     padding: 0 16px !important;
 }
+/* Fix left/right edge clipping on .terminal-card */
+body .start-screen .terminal-card {
+    overflow: visible !important;
+    max-width: 880px !important;
+    width: auto !important;
+    min-width: min(860px, 95vw) !important;
+    box-sizing: border-box !important;
+}
+
+.start-layout-grid,
+.start-col-left,
+.start-col-right,
+.config-section,
+.mode-category {
+    min-width: 0 !important;
+    box-sizing: border-box !important;
+}
