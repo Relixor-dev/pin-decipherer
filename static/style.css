@@ -1808,3 +1808,77 @@ body .start-screen .terminal-card {
         font-size: 0.76rem !important;
     }
 }
+/* === UNIFORM BUTTONS & LOCKED GAME START SCREEN === */
+@media (min-width: 861px) {
+    html, body {
+        height: 100dvh;
+        overflow: hidden;
+    }
+
+    body .start-screen {
+        height: 100dvh;
+        min-height: 100dvh;
+        overflow: hidden;
+        padding: 12px 20px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+    }
+
+    body .game-container {
+        height: 100dvh;
+        overflow-y: auto;
+    }
+}
+
+/* Force identical fixed height & grid alignment on all start menu buttons */
+.start-layout-grid .segmented-group {
+    display: grid !important;
+    grid-auto-flow: column;
+    grid-auto-columns: 1fr;
+    gap: 6px;
+}
+
+.start-layout-grid .seg-btn {
+    height: 40px !important;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0 6px !important;
+}
+
+.start-layout-grid .mutator-grid.three-col {
+    display: grid !important;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+}
+
+.start-layout-grid .mutator-btn {
+    height: 48px !important;
+    min-height: 48px !important;
+    max-height: 48px !important;
+    padding: 4px 6px !important;
+}
+
+.start-layout-grid .mode-grid,
+.start-layout-grid .footer-btn-row {
+    display: grid !important;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+}
+
+.start-layout-grid .mode-card-btn,
+.start-layout-grid .secondary-btn {
+    height: 48px !important;
+    min-height: 48px !important;
+    max-height: 48px !important;
+    padding: 4px 10px !important;
+}
+
+.start-layout-grid .launch-btn {
+    height: 48px !important;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0 16px !important;
+}
